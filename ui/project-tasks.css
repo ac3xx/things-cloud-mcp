@@ -1,0 +1,106 @@
+@import "tailwindcss" source(none);
+/* Use the token and utility layers from the pinned Apps SDK UI package.
+   The full CSS entry point also loads component globals and KaTeX fonts. */
+@import "./node_modules/@openai/apps-sdk-ui/dist/es/styles/variables-primitive.css";
+@import "./node_modules/@openai/apps-sdk-ui/dist/es/styles/variables-semantic.css";
+@import "./node_modules/@openai/apps-sdk-ui/dist/es/styles/tailwind-utilities.css";
+@source "./project-tasks.html";
+
+:root {
+  color-scheme: light dark;
+  --task-surface: var(--color-background-primary, var(--color-surface));
+  --task-panel: var(--color-background-secondary, var(--color-surface-secondary));
+  --task-line: var(--color-border-secondary, var(--color-border-primary, var(--color-border-secondary-outline)));
+  --task-divider: var(--color-border-primary, var(--color-border-secondary-soft-alt));
+  --task-border-width: var(--border-width-regular, 1px);
+  --task-radius: var(--border-radius-md, var(--radius-md));
+  font-family: var(--font-sans);
+  color: var(--color-text-primary);
+  background-color: var(--task-surface);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+main {
+  max-inline-size: 48rem;
+  margin-inline: auto;
+  padding: clamp(12px, 3vw, 22px);
+  overflow-wrap: anywhere;
+}
+
+.project-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-block-end: 14px;
+}
+
+#summary, .details, .empty-section { color: var(--color-text-secondary); }
+
+.task-group, .task-section {
+  border: var(--task-border-width) solid var(--task-line);
+  border-radius: var(--task-radius);
+  overflow: hidden;
+}
+
+.task-section { margin-block-start: 12px; }
+#tasks > :first-child { margin-block-start: 0; }
+
+.section-title {
+  padding: 8px 12px;
+  background-color: var(--task-panel);
+  color: var(--color-text-info-surface);
+}
+
+.task-section > :nth-child(2) {
+  border-block-start: var(--task-border-width) solid var(--task-divider);
+}
+
+.empty-section { padding: 8px 12px; }
+
+.task-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  column-gap: 10px;
+  padding: 7px 12px;
+}
+
+.task-row + .task-row {
+  border-block-start: var(--task-border-width) solid var(--task-divider);
+}
+
+.task-row::before {
+  content: "";
+  grid-row: 1 / span 2;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-block-start: 0.55em;
+  border-radius: 50%;
+  background: var(--color-text-info-surface);
+}
+
+.task-row[data-status="completed"]::before { background: var(--color-text-success); }
+.task-row[data-status="canceled"]::before { background: var(--color-text-secondary); }
+
+.task-title {
+  grid-column: 2;
+  font-weight: var(--font-weight-medium);
+}
+
+.details {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+  margin-block-start: 3px;
+}
+
+.tag {
+  background: var(--task-panel);
+  border-radius: var(--border-radius-sm, var(--radius-sm));
+  padding-inline: 6px;
+}

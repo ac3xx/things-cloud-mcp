@@ -419,6 +419,19 @@ mkdir -p /data
 go test -v ./...
 ```
 
+### MCP App view
+
+The project task view uses Apps SDK UI tokens and Tailwind utilities. Its source
+is in `ui/`. After editing the source, regenerate the embedded HTML with Node 24.
+
+```bash
+npm --prefix ui ci --ignore-scripts
+npm --prefix ui run build
+```
+
+Commit the generated `server/views/project-tasks.html` alongside the source.
+Go and Docker builds embed that file directly.
+
 ## Testing
 
 113 integration tests across 5 test suites:

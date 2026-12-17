@@ -13,6 +13,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 
 	things "github.com/JamesHJung/things-cloud-mcp"
+	"github.com/JamesHJung/things-cloud-mcp/internal/mcpapps"
 	"github.com/JamesHJung/things-cloud-mcp/sync"
 )
 
@@ -21,18 +22,26 @@ import (
 // ---------------------------------------------------------------------------
 
 type taskOutput struct {
-	UUID          string   `json:"uuid"`
-	Title         string   `json:"title"`
-	Note          string   `json:"note,omitempty"`
-	Status        string   `json:"status"`
-	Type          string   `json:"type"`
-	CompletedAt   string   `json:"completed_at,omitempty"`
-	Deadline      string   `json:"deadline,omitempty"`
-	ScheduledFor  string   `json:"scheduled_for,omitempty"`
-	TodayIndexRef string   `json:"today_index_ref,omitempty"`
-	ProjectID     string   `json:"project_id,omitempty"`
-	AreaID        string   `json:"area_id,omitempty"`
-	Tags          []string `json:"tags,omitempty"`
+	UUID          string          `json:"uuid"`
+	Title         string          `json:"title"`
+	Note          string          `json:"note,omitempty"`
+	Status        string          `json:"status"`
+	Type          string          `json:"type"`
+	CompletedAt   string          `json:"completed_at,omitempty"`
+	Deadline      string          `json:"deadline,omitempty"`
+	ScheduledFor  string          `json:"scheduled_for,omitempty"`
+	TodayIndexRef string          `json:"today_index_ref,omitempty"`
+	ProjectID     string          `json:"project_id,omitempty"`
+	AreaID        string          `json:"area_id,omitempty"`
+	HeadingID     string          `json:"heading_id,omitempty"`
+	Heading       string          `json:"heading,omitempty"`
+	Headings      []headingOutput `json:"headings,omitempty"`
+	Tags          []string        `json:"tags,omitempty"`
+}
+
+type headingOutput struct {
+	UUID  string `json:"uuid"`
+	Title string `json:"title"`
 }
 
 type areaOutput struct {
@@ -91,9 +100,7 @@ func formatTask(t *things.Task) taskOutput {
 	if t.TodayIndexReference != nil {
 		o.TodayIndexRef = t.TodayIndexReference.Format("2006-01-02")
 	}
-	if len(t.ParentTaskIDs) > 0 {
-		o.ProjectID = t.ParentTaskIDs[0]
-	}
+	o.ProjectID = projectParentID(t)
 	if len(t.AreaIDs) > 0 {
 		o.AreaID = t.AreaIDs[0]
 	}
@@ -120,12 +127,70 @@ func jsonToolResultWithIndent(v any, indent bool) *mcp.CallToolResult {
 	return mcp.NewToolResultText(string(b))
 }
 
-func tasksResult(tasks []*things.Task) *mcp.CallToolResult {
-	outputs := make([]taskOutput, len(tasks))
-	for i, t := range tasks {
-		outputs[i] = formatTask(t)
+func formatTasks(state *sync.State, tasks []*things.Task) []taskOutput {
+	// Resolve each referenced heading or parent at most once per tool result.
+	parents := make(map[string]*things.Task)
+	lookupHeading := func(id string) *things.Task {
+		if id == "" {
+			return nil
+		}
+		if heading, seen := parents[id]; seen {
+			return heading
+		}
+		task, err := state.Task(id)
+		var heading *things.Task
+		if err == nil && task != nil && task.Type == things.TaskTypeHeading && !task.InTrash {
+			heading = task
+		}
+		parents[id] = heading
+		return heading
 	}
-	return jsonToolResultWithIndent(outputs, true)
+
+	outputs := make([]taskOutput, len(tasks))
+	for i, task := range tasks {
+		out := formatTask(task)
+		switch task.Type {
+		case things.TaskTypeProject:
+			out.Headings, _ = projectHeadings(state, task.UUID)
+		case things.TaskTypeTask:
+			heading := lookupHeading(out.ProjectID)
+			if heading == nil && len(task.ActionGroupIDs) > 0 {
+				group := lookupHeading(task.ActionGroupIDs[0])
+				if group != nil && (out.ProjectID == "" || out.ProjectID == projectParentID(group)) {
+					heading = group
+				}
+			}
+			if heading != nil {
+				out.HeadingID, out.Heading = heading.UUID, heading.Title
+				out.ProjectID = projectParentID(heading)
+			}
+		}
+		outputs[i] = out
+	}
+	return outputs
+}
+
+func projectParentID(task *things.Task) string {
+	if len(task.ParentTaskIDs) > 0 {
+		return task.ParentTaskIDs[0]
+	}
+	return ""
+}
+
+func projectHeadings(state *sync.State, projectUUID string) ([]headingOutput, error) {
+	headings, err := state.HeadingsInProject(projectUUID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]headingOutput, len(headings))
+	for i, heading := range headings {
+		out[i] = headingOutput{UUID: heading.UUID, Title: heading.Title}
+	}
+	return out, nil
+}
+
+func tasksResult(state *sync.State, tasks []*things.Task) *mcp.CallToolResult {
+	return jsonToolResultWithIndent(formatTasks(state, tasks), true)
 }
 
 func areasResult(areas []*things.Area) *mcp.CallToolResult {
@@ -213,7 +278,7 @@ func mcpListToday(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResu
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(tasks), nil
+	return tasksResult(syncer.State(), tasks), nil
 }
 
 func mcpListAnytime(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -228,7 +293,7 @@ func mcpListAnytime(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolRe
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(tasks), nil
+	return tasksResult(syncer.State(), tasks), nil
 }
 
 func mcpListInbox(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -243,7 +308,7 @@ func mcpListInbox(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResu
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(tasks), nil
+	return tasksResult(syncer.State(), tasks), nil
 }
 
 func mcpListSomeday(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -258,7 +323,7 @@ func mcpListSomeday(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolRe
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(tasks), nil
+	return tasksResult(syncer.State(), tasks), nil
 }
 
 func mcpListUpcoming(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -273,7 +338,7 @@ func mcpListUpcoming(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolR
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(tasks), nil
+	return tasksResult(syncer.State(), tasks), nil
 }
 
 func mcpListProjects(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -288,7 +353,7 @@ func mcpListProjects(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolR
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(projects), nil
+	return tasksResult(syncer.State(), projects), nil
 }
 
 func mcpListAreas(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -333,7 +398,7 @@ func mcpListAllTasks(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolR
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(tasks), nil
+	return tasksResult(syncer.State(), tasks), nil
 }
 
 func mcpListProjectTasks(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -348,11 +413,12 @@ func mcpListProjectTasks(_ context.Context, req mcp.CallToolRequest) (*mcp.CallT
 	if syncErr := syncForMCPReadResult(); syncErr != nil {
 		return syncErr, nil
 	}
-	tasks, err := syncer.State().TasksInProject(projectUUID, opts)
+	state := syncer.State()
+	tasks, err := state.TasksInProject(projectUUID, opts)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(tasks), nil
+	return projectTasksResult(state, projectUUID, tasks), nil
 }
 
 func mcpListAreaTasks(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -371,7 +437,7 @@ func mcpListAreaTasks(_ context.Context, req mcp.CallToolRequest) (*mcp.CallTool
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(tasks), nil
+	return tasksResult(syncer.State(), tasks), nil
 }
 
 func mcpListCompleted(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -395,7 +461,7 @@ func mcpListCompleted(_ context.Context, req mcp.CallToolRequest) (*mcp.CallTool
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(tasks), nil
+	return tasksResult(syncer.State(), tasks), nil
 }
 
 func mcpListChecklistItems(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -421,14 +487,15 @@ func mcpGetTask(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult
 	if syncErr := syncForMCPReadResult(); syncErr != nil {
 		return syncErr, nil
 	}
-	task, err := syncer.State().Task(uuid)
+	state := syncer.State()
+	task, err := state.Task(uuid)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	if task == nil {
 		return mcp.NewToolResultError("task not found"), nil
 	}
-	return jsonToolResultWithIndent(formatTask(task), true), nil
+	return jsonToolResultWithIndent(formatTasks(state, []*things.Task{task})[0], true), nil
 }
 
 func mcpGetArea(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -686,7 +753,7 @@ func mcpSearchTasks(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolRe
 	if matches == nil {
 		matches = []*things.Task{}
 	}
-	return tasksResult(matches), nil
+	return tasksResult(syncer.State(), matches), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -996,7 +1063,7 @@ func newMCPServer() *server.MCPServer {
 	), mcpListUpcoming)
 
 	s.AddTool(mcp.NewTool("things_list_projects",
-		mcp.WithDescription("List all projects in Things"),
+		mcp.WithDescription("List all projects in Things with their headings"),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithNumber("limit",
 			mcp.Description("Maximum number of projects to return"),
@@ -1047,8 +1114,10 @@ func newMCPServer() *server.MCPServer {
 		),
 	), mcpListAllTasks)
 
+	mcpapps.RegisterResource(s, projectTasksURI, "Project tasks", projectTasksHTML, mcpapps.WithPrefersBorder(true))
 	s.AddTool(mcp.NewTool("things_list_project_tasks",
-		mcp.WithDescription("List tasks in a specific Things project"),
+		mcpapps.WithUIResource(projectTasksURI),
+		mcp.WithDescription("List tasks in a specific Things project, including their headings"),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithString("project_uuid",
 			mcp.Required(),

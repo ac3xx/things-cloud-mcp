@@ -32,23 +32,38 @@ jobs:
 
       - run: go vet ./...
 
-      # One invocation, not three. A plain `go test` is fully subsumed by the
-      # race build, and coverage is just an extra report on the same run.
-      - name: Test (race detector, with coverage)
-        run: go test -race -cover ./...
-
       # The commit a binary was built from is how a deployment is identified,
       # so a build that fails to record it is a real regression. `go test`
       # binaries carry no VCS stamp, only `go build` ones, which is why this
       # cannot be a unit test.
-      - name: Binary reports its build
+      - name: Build server and verify its version
         run: |
-          go build -o /tmp/things-server ./server/
-          out="$(/tmp/things-server -version)"
+          go build -o "${RUNNER_TEMP}/things-server" ./server/
+          out="$("${RUNNER_TEMP}/things-server" -version)"
           echo "reported: $out"
           case "$out" in
             unknown*) echo "::error::binary does not record the commit it was built from"; exit 1 ;;
           esac
+
+      - name: Test (race detector, coverage, and compiled MCP server)
+        env:
+          THINGS_MCP_TEST_BINARY: ${{ runner.temp }}/things-server
+        run: go test -race -cover ./...
+
+  mcp-app-view:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run check
 
   lint:
     runs-on: ubuntu-latest
