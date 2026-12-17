@@ -7,64 +7,64 @@
   <style>
     :root {
       color-scheme: light dark;
-      --foreground: var(--color-text-primary, light-dark(#202c39, #edf2f7));
-      --muted: var(--color-text-secondary, light-dark(#526174, #aab8ca));
-      --line: var(--color-border-primary, light-dark(#dce3eb, #354052));
-      --surface: var(--color-background-primary, light-dark(#fff, #1a222e));
-      --chip: var(--color-background-secondary, light-dark(#edf2f8, #293649));
-      --accent: light-dark(#185ba7, #a1cbff);
-      font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
+      --foreground: var(--color-text-primary, light-dark(#242424, #f0f0f0));
+      --muted: var(--color-text-secondary, light-dark(#595959, #b3b3b3));
+      --line: var(--color-border-secondary, var(--color-border-primary, light-dark(#e5e5e5, #3d3d3d)));
+      --chip: var(--color-background-secondary, light-dark(#f3f3f3, #303030));
+      font-family: var(--font-sans, system-ui, sans-serif);
       color: var(--foreground);
-      background: var(--surface);
+      background-color: var(--color-background-primary, light-dark(#fff, #212121));
     }
     :root[data-theme="light"] { color-scheme: light; }
     :root[data-theme="dark"] { color-scheme: dark; }
-    body { margin: 0; }
+    body {
+      margin: 0;
+      font-size: var(--font-text-sm-size, 0.875rem);
+      line-height: var(--font-text-sm-line-height, 1.5);
+    }
     main {
-      max-width: 52rem;
+      max-width: 48rem;
       margin-inline: auto;
-      padding: clamp(0.75rem, 3vw, 1.5rem);
+      padding: clamp(12px, 3vw, 20px);
       overflow-wrap: anywhere;
     }
-    h1 { font-size: clamp(1.25rem, 4vw, 1.65rem); line-height: 1.2; margin: 0; }
+    h1 {
+      font-size: var(--font-heading-md-size, 1.375rem);
+      font-weight: var(--font-weight-semibold, 600);
+      line-height: 1.25;
+      margin: 0;
+    }
     p { margin: 0; }
-    #summary { color: var(--muted); margin-block: 0.35rem 0; }
-    ul { list-style: none; padding: 0; margin: 0.9rem 0 0; }
-    .task-section { margin-block-start: 1.2rem; }
-    .section-title { font-size: 1rem; margin: 0; }
-    .task-section ul { margin-block-start: 0.35rem; }
-    .empty-section { color: var(--muted); font-size: 0.875rem; margin-block-start: 0.35rem; }
-    li {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr);
-      gap: 0.65rem;
-      border-top: 1px solid var(--line);
-      padding-block: 0.75rem;
+    #summary { color: var(--muted); margin-block-start: 4px; }
+    #tasks { margin-block-start: 12px; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    .task-section + .task-section, ul + .task-section {
+      border-block-start: var(--border-width-regular, 1px) solid var(--line);
+      margin-block-start: 10px;
+      padding-block-start: 12px;
     }
-    li:last-child { padding-bottom: 0; }
-    .marker {
-      width: 1rem;
-      height: 1rem;
-      margin-top: 0.15rem;
-      display: grid;
-      place-items: center;
-      border: 1px solid var(--accent);
-      border-radius: 0.3rem;
-      color: var(--accent);
-      line-height: 1;
+    .section-title {
+      font-size: var(--font-heading-xs-size, 1rem);
+      font-weight: var(--font-weight-semibold, 600);
+      line-height: 1.3;
+      margin: 0 0 3px;
     }
-    .task-title { font-weight: 600; }
+    .empty-section { color: var(--muted); }
+    li { padding-block: 4px; }
     .details {
       display: flex;
       flex-wrap: wrap;
       align-items: baseline;
-      column-gap: 0.65rem;
-      row-gap: 0.25rem;
+      gap: 2px 8px;
       color: var(--muted);
-      font-size: 0.875rem;
-      margin-top: 0.2rem;
+      font-size: var(--font-text-xs-size, 0.75rem);
+      margin-block-start: 2px;
     }
-    .tag { background: var(--chip); border-radius: 0.35rem; padding-inline: 0.4rem; }
+    .tag {
+      background-color: var(--chip);
+      border-radius: var(--border-radius-sm, 4px);
+      padding-inline: 5px;
+    }
   </style>
 </head>
 <body>
@@ -78,11 +78,7 @@
     const project = document.getElementById("project");
     const summary = document.getElementById("summary");
     const list = document.getElementById("tasks");
-    const statuses = {
-      open: ["", "Open"],
-      completed: ["✓", "Completed"],
-      canceled: ["−", "Canceled"],
-    };
+    const statuses = { open: "", completed: "Completed", canceled: "Canceled" };
 
     function element(tag, className, text) {
       const node = document.createElement(tag);
@@ -92,14 +88,14 @@
     }
 
     function taskRow(task, tagNames) {
-      const [symbol, status] = Object.hasOwn(statuses, task.status)
-        ? statuses[task.status] : ["", "Unknown status"];
+      const status = Object.hasOwn(statuses, task.status) ? statuses[task.status] : "Unknown status";
       const row = document.createElement("li");
-      const marker = element("span", "marker", symbol);
-      marker.setAttribute("aria-hidden", "true");
-      const body = document.createElement("div");
+      row.append(element("p", "task-title", task.title || "Untitled task"));
+
       const details = element("div", "details", "");
-      details.append(element("span", "status", status));
+      if (status) {
+        details.append(element("span", "status", status));
+      }
       if (task.deadline) {
         const due = element("time", "deadline", `Due ${task.deadline}`);
         due.dateTime = task.deadline;
@@ -109,8 +105,9 @@
         const name = Object.hasOwn(tagNames, id) ? tagNames[id] : id;
         details.append(element("span", "tag", name));
       }
-      body.append(element("p", "task-title", task.title || "Untitled task"), details);
-      row.append(marker, body);
+      if (details.childElementCount > 0) {
+        row.append(details);
+      }
       return row;
     }
 
@@ -173,9 +170,40 @@
       summary.textContent = count === 1 ? "1 task shown" : `${count} tasks shown`;
     }
 
+    const hostStyleProperties = {
+      "--color-background-primary": "background-color",
+      "--color-background-secondary": "background-color",
+      "--color-text-primary": "color",
+      "--color-text-secondary": "color",
+      "--color-border-primary": "border-color",
+      "--color-border-secondary": "border-color",
+      "--font-sans": "font-family",
+      "--font-weight-semibold": "font-weight",
+      "--font-text-sm-size": "font-size",
+      "--font-text-sm-line-height": "line-height",
+      "--font-text-xs-size": "font-size",
+      "--font-heading-md-size": "font-size",
+      "--font-heading-xs-size": "font-size",
+      "--border-radius-sm": "border-radius",
+      "--border-width-regular": "border-width",
+    };
+
     function applyTheme(context) {
+      const root = document.documentElement;
       if (context?.theme === "light" || context?.theme === "dark") {
-        document.documentElement.dataset.theme = context.theme;
+        root.dataset.theme = context.theme;
+      }
+      // Context notifications are partial. A theme-only update keeps the
+      // current tokens. A styles update replaces the previous set of tokens.
+      if (!context || !Object.hasOwn(context, "styles")) return;
+      const variables = context.styles?.variables;
+      for (const [name, property] of Object.entries(hostStyleProperties)) {
+        const value = variables?.[name];
+        if (typeof value === "string" && CSS.supports(property, value)) {
+          root.style.setProperty(name, value);
+        } else {
+          root.style.removeProperty(name);
+        }
       }
     }
 
