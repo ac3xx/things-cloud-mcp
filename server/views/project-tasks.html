@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Project tasks</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --foreground: var(--color-text-primary, light-dark(#202c39, #edf2f7));
+      --muted: var(--color-text-secondary, light-dark(#526174, #aab8ca));
+      --line: var(--color-border-primary, light-dark(#dce3eb, #354052));
+      --surface: var(--color-background-primary, light-dark(#fff, #1a222e));
+      --chip: var(--color-background-secondary, light-dark(#edf2f8, #293649));
+      --accent: light-dark(#185ba7, #a1cbff);
+      font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
+      color: var(--foreground);
+      background: var(--surface);
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+    body { margin: 0; }
+    main {
+      max-width: 52rem;
+      margin-inline: auto;
+      padding: clamp(0.75rem, 3vw, 1.5rem);
+      overflow-wrap: anywhere;
+    }
+    h1 { font-size: clamp(1.25rem, 4vw, 1.65rem); line-height: 1.2; margin: 0; }
+    p { margin: 0; }
+    #summary { color: var(--muted); margin-block: 0.35rem 0; }
+    ul { list-style: none; padding: 0; margin: 0.9rem 0 0; }
+    ul[hidden] { display: none; }
+    li {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0.65rem;
+      border-top: 1px solid var(--line);
+      padding-block: 0.75rem;
+    }
+    li:last-child { padding-bottom: 0; }
+    .marker {
+      width: 1rem;
+      height: 1rem;
+      margin-top: 0.15rem;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--accent);
+      border-radius: 0.3rem;
+      color: var(--accent);
+      line-height: 1;
+    }
+    .task-title { font-weight: 600; }
+    .details {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      column-gap: 0.65rem;
+      row-gap: 0.25rem;
+      color: var(--muted);
+      font-size: 0.875rem;
+      margin-top: 0.2rem;
+    }
+    .tag { background: var(--chip); border-radius: 0.35rem; padding-inline: 0.4rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="project">Project tasks</h1>
+    <p id="summary" role="status">Loading tasks…</p>
+    <ul id="tasks" role="list" aria-label="Project tasks" hidden></ul>
+  </main>
+
+  <script>
+    const project = document.getElementById("project");
+    const summary = document.getElementById("summary");
+    const list = document.getElementById("tasks");
+    const statuses = {
+      open: ["", "Open"],
+      completed: ["✓", "Completed"],
+      canceled: ["−", "Canceled"],
+    };
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      node.className = className;
+      node.textContent = text;
+      return node;
+    }
+
+    function taskRow(task, tagNames) {
+      const [symbol, status] = Object.hasOwn(statuses, task.status)
+        ? statuses[task.status] : ["", "Unknown status"];
+      const row = document.createElement("li");
+      const marker = element("span", "marker", symbol);
+      marker.setAttribute("aria-hidden", "true");
+      const body = document.createElement("div");
+      const details = element("div", "details", "");
+      details.append(element("span", "status", status));
+      if (task.deadline) {
+        const due = element("time", "deadline", `Due ${task.deadline}`);
+        due.dateTime = task.deadline;
+        details.append(due);
+      }
+      for (const id of task.tags ?? []) {
+        const name = Object.hasOwn(tagNames, id) ? tagNames[id] : id;
+        details.append(element("span", "tag", name));
+      }
+      body.append(element("p", "task-title", task.title || "Untitled task"), details);
+      row.append(marker, body);
+      return row;
+    }
+
+    function clearTasks(message) {
+      list.replaceChildren();
+      list.hidden = true;
+      summary.textContent = message;
+    }
+
+    function renderResult(result) {
+      const data = result?.structuredContent;
+      if (result?.isError || !Array.isArray(data?.tasks)) {
+        clearTasks("Unable to load project tasks.");
+        return;
+      }
+      project.textContent = data.project || "Project tasks";
+      if (data.tasks.length === 0) {
+        clearTasks("No tasks to display.");
+        return;
+      }
+      const tagNames = result._meta?.["things-cloud-mcp/tagNames"] ?? {};
+      const rows = document.createDocumentFragment();
+      for (const task of data.tasks) {
+        rows.append(taskRow(task, tagNames));
+      }
+      list.replaceChildren(rows);
+      list.hidden = false;
+      const count = data.tasks.length;
+      summary.textContent = count === 1 ? "1 task shown" : `${count} tasks shown`;
+    }
+
+    function applyTheme(context) {
+      if (context?.theme === "light" || context?.theme === "dark") {
+        document.documentElement.dataset.theme = context.theme;
+      }
+    }
+
+    // The read-only view uses the MCP Apps lifecycle over the host's sandbox
+    // bridge. Keep transport handling separate from rendering tool results.
+    const host = window.parent;
+    let hostOrigin;
+    let sizeObserver;
+    let lastSize;
+    const send = (message) => host.postMessage(
+      { jsonrpc: "2.0", ...message }, hostOrigin === "null" ? "*" : hostOrigin ?? "*"
+    );
+    const notify = (method, params) => send({ method, params });
+
+    function reportSize() {
+      const width = window.innerWidth;
+      const height = Math.ceil(document.body.getBoundingClientRect().height);
+      if (lastSize?.width !== width || lastSize?.height !== height) {
+        lastSize = { width, height };
+        notify("ui/notifications/size-changed", lastSize);
+      }
+    }
+
+    window.addEventListener("message", (event) => {
+      const message = event.data;
+      if (event.source !== host || message?.jsonrpc !== "2.0") return;
+
+      if (hostOrigin === undefined) {
+        if (message.id !== 1 || message.method !== undefined) return;
+        clearTimeout(initializeTimeout);
+        if (!message.result || message.error) {
+          clearTasks("Unable to connect to the host.");
+          return;
+        }
+        hostOrigin = event.origin;
+        applyTheme(message.result.hostContext);
+        notify("ui/notifications/initialized");
+        sizeObserver = new ResizeObserver(reportSize);
+        sizeObserver.observe(document.body);
+        return;
+      }
+      if (event.origin !== hostOrigin) return;
+
+      switch (message.method) {
+        case "ui/notifications/tool-result":
+          renderResult(message.params);
+          break;
+        case "ui/notifications/tool-cancelled":
+          clearTasks("Task loading was canceled.");
+          break;
+        case "ui/notifications/host-context-changed":
+          applyTheme(message.params);
+          break;
+        case "ui/resource-teardown":
+          sizeObserver.disconnect();
+          send({ id: message.id, result: {} });
+          break;
+        case "ping":
+          send({ id: message.id, result: {} });
+          break;
+      }
+    });
+
+    const initializeTimeout = setTimeout(() => clearTasks("Unable to connect to the host."), 15000);
+    send({
+      id: 1,
+      method: "ui/initialize",
+      params: {
+        protocolVersion: "2026-01-26",
+        appInfo: { name: "Things Cloud Project Tasks", version: "1.0.0" },
+        appCapabilities: {},
+      },
+    });
+  </script>
+</body>
+</html>

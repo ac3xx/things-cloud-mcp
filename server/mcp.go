@@ -13,6 +13,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 
 	things "github.com/JamesHJung/things-cloud-mcp"
+	"github.com/JamesHJung/things-cloud-mcp/internal/mcpapps"
 	"github.com/JamesHJung/things-cloud-mcp/sync"
 )
 
@@ -120,12 +121,16 @@ func jsonToolResultWithIndent(v any, indent bool) *mcp.CallToolResult {
 	return mcp.NewToolResultText(string(b))
 }
 
-func tasksResult(tasks []*things.Task) *mcp.CallToolResult {
+func formatTasks(tasks []*things.Task) []taskOutput {
 	outputs := make([]taskOutput, len(tasks))
 	for i, t := range tasks {
 		outputs[i] = formatTask(t)
 	}
-	return jsonToolResultWithIndent(outputs, true)
+	return outputs
+}
+
+func tasksResult(tasks []*things.Task) *mcp.CallToolResult {
+	return jsonToolResultWithIndent(formatTasks(tasks), true)
 }
 
 func areasResult(areas []*things.Area) *mcp.CallToolResult {
@@ -348,11 +353,12 @@ func mcpListProjectTasks(_ context.Context, req mcp.CallToolRequest) (*mcp.CallT
 	if syncErr := syncForMCPReadResult(); syncErr != nil {
 		return syncErr, nil
 	}
-	tasks, err := syncer.State().TasksInProject(projectUUID, opts)
+	state := syncer.State()
+	tasks, err := state.TasksInProject(projectUUID, opts)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return tasksResult(tasks), nil
+	return projectTasksResult(state, projectUUID, tasks), nil
 }
 
 func mcpListAreaTasks(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -1047,7 +1053,9 @@ func newMCPServer() *server.MCPServer {
 		),
 	), mcpListAllTasks)
 
+	mcpapps.RegisterResource(s, projectTasksURI, "Project tasks", projectTasksHTML, mcpapps.WithPrefersBorder(true))
 	s.AddTool(mcp.NewTool("things_list_project_tasks",
+		mcpapps.WithUIResource(projectTasksURI),
 		mcp.WithDescription("List tasks in a specific Things project"),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithString("project_uuid",
