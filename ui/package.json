@@ -1,0 +1,13 @@
+{
+  "name": "things-cloud-mcp-views",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs --check"
+  },
+  "devDependencies": {
+    "@openai/apps-sdk-ui": "0.2.2",
+    "@tailwindcss/cli": "4.3.0",
+    "tailwindcss": "4.3.0"
+  }
+}

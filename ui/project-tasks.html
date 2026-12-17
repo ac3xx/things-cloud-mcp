@@ -1,0 +1,236 @@
+<!doctype html>
+<!-- Edit ui/project-tasks.html and ui/project-tasks.css, then run npm --prefix ui run build. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Project tasks</title>
+  <!-- COMPILED_CSS -->
+</head>
+<body>
+  <main>
+    <header class="project-header">
+      <h1 id="project" class="heading-md">Project tasks</h1>
+      <p id="summary" class="text-sm" role="status">Loading tasks…</p>
+    </header>
+    <div id="tasks" hidden></div>
+  </main>
+
+  <script>
+    const project = document.getElementById("project");
+    const summary = document.getElementById("summary");
+    const list = document.getElementById("tasks");
+    const statuses = { open: "", completed: "Completed", canceled: "Canceled" };
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      node.className = className;
+      node.textContent = text;
+      return node;
+    }
+
+    function taskRow(task, tagNames) {
+      const status = Object.hasOwn(statuses, task.status) ? statuses[task.status] : "Unknown status";
+      const row = element("li", "task-row text-sm", "");
+      row.dataset.status = task.status;
+      row.append(element("p", "task-title", task.title || "Untitled task"));
+
+      const details = element("div", "details text-xs", "");
+      if (status) {
+        details.append(element("span", "status", status));
+      }
+      if (task.deadline) {
+        const due = element("time", "deadline", `Due ${task.deadline}`);
+        due.dateTime = task.deadline;
+        details.append(due);
+      }
+      for (const id of task.tags ?? []) {
+        const name = Object.hasOwn(tagNames, id) ? tagNames[id] : id;
+        details.append(element("span", "tag", name));
+      }
+      if (details.childElementCount > 0) {
+        row.append(details);
+      }
+      return row;
+    }
+
+    function taskList(tasks, tagNames) {
+      const items = document.createElement("ul");
+      items.setAttribute("role", "list");
+      for (const task of tasks) {
+        items.append(taskRow(task, tagNames));
+      }
+      return items;
+    }
+
+    function clearTasks(message) {
+      list.replaceChildren();
+      list.hidden = true;
+      summary.textContent = message;
+    }
+
+    function renderResult(result) {
+      const data = result?.structuredContent;
+      if (result?.isError || !Array.isArray(data?.tasks)) {
+        clearTasks("Unable to load project tasks.");
+        return;
+      }
+      project.textContent = data.project || "Project tasks";
+      const headings = new Map((data.headings ?? []).map(({ uuid, title }) =>
+        [uuid, { title, tasks: [] }]
+      ));
+      const unsectioned = [];
+      for (const task of data.tasks) {
+        const heading = headings.get(task.heading_id);
+        (heading?.tasks ?? unsectioned).push(task);
+      }
+      if (data.tasks.length === 0 && headings.size === 0) {
+        clearTasks("No tasks to display.");
+        return;
+      }
+
+      const tagNames = result._meta?.["things-cloud-mcp/tagNames"] ?? {};
+      const groups = document.createDocumentFragment();
+      if (unsectioned.length > 0) {
+        const top = taskList(unsectioned, tagNames);
+        top.className = "task-group";
+        top.setAttribute("aria-label", "Tasks outside headings");
+        groups.append(top);
+      }
+      let sectionIndex = 0;
+      for (const { title, tasks } of headings.values()) {
+        const section = element("section", "task-section", "");
+        const label = element("h2", "section-title heading-xs", title || "Untitled heading");
+        label.id = `task-section-${sectionIndex++}`;
+        section.setAttribute("aria-labelledby", label.id);
+        section.append(label, tasks.length > 0
+          ? taskList(tasks, tagNames)
+          : element("p", "empty-section text-sm", "No tasks shown"));
+        groups.append(section);
+      }
+      list.replaceChildren(groups);
+      list.hidden = false;
+      const count = data.tasks.length;
+      summary.textContent = count === 1 ? "1 task shown" : `${count} tasks shown`;
+    }
+
+    const hostStyleProperties = {
+      "--color-background-primary": "background-color",
+      "--color-background-secondary": "background-color",
+      "--color-text-primary": "color",
+      "--color-text-secondary": "color",
+      "--color-border-primary": "border-color",
+      "--color-border-secondary": "border-color",
+      "--font-sans": "font-family",
+      "--font-weight-semibold": "font-weight",
+      "--font-text-sm-size": "font-size",
+      "--font-text-sm-line-height": "line-height",
+      "--font-text-xs-size": "font-size",
+      "--font-heading-md-size": "font-size",
+      "--font-heading-xs-size": "font-size",
+      "--border-radius-md": "border-radius",
+      "--border-radius-sm": "border-radius",
+      "--border-width-regular": "border-width",
+    };
+
+    const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+    const root = document.documentElement;
+    let hostTheme;
+    function updateColorScheme() {
+      root.dataset.theme = hostTheme ?? (systemTheme.matches ? "dark" : "light");
+    }
+    updateColorScheme();
+    systemTheme.addEventListener("change", updateColorScheme);
+
+    function applyTheme(context) {
+      if (context?.theme === "light" || context?.theme === "dark") {
+        hostTheme = context.theme;
+        updateColorScheme();
+      }
+      // Context notifications are partial. A theme-only update keeps the
+      // current tokens. A styles update replaces the previous set of tokens.
+      if (!context || !Object.hasOwn(context, "styles")) return;
+      const variables = context.styles?.variables;
+      for (const [name, property] of Object.entries(hostStyleProperties)) {
+        const value = variables?.[name];
+        if (typeof value === "string" && CSS.supports(property, value)) {
+          root.style.setProperty(name, value);
+        } else {
+          root.style.removeProperty(name);
+        }
+      }
+    }
+
+    // The read-only view uses the MCP Apps lifecycle over the host's sandbox
+    // bridge. Keep transport handling separate from rendering tool results.
+    const host = window.parent;
+    let hostOrigin;
+    let sizeObserver;
+    let lastSize;
+    const send = (message) => host.postMessage(
+      { jsonrpc: "2.0", ...message }, hostOrigin === "null" ? "*" : hostOrigin ?? "*"
+    );
+    const notify = (method, params) => send({ method, params });
+
+    function reportSize() {
+      const width = window.innerWidth;
+      const height = Math.ceil(document.body.getBoundingClientRect().height);
+      if (lastSize?.width !== width || lastSize?.height !== height) {
+        lastSize = { width, height };
+        notify("ui/notifications/size-changed", lastSize);
+      }
+    }
+
+    window.addEventListener("message", (event) => {
+      const message = event.data;
+      if (event.source !== host || message?.jsonrpc !== "2.0") return;
+
+      if (hostOrigin === undefined) {
+        if (message.id !== 1 || message.method !== undefined) return;
+        clearTimeout(initializeTimeout);
+        if (!message.result || message.error) {
+          clearTasks("Unable to connect to the host.");
+          return;
+        }
+        hostOrigin = event.origin;
+        applyTheme(message.result.hostContext);
+        notify("ui/notifications/initialized");
+        sizeObserver = new ResizeObserver(reportSize);
+        sizeObserver.observe(document.body);
+        return;
+      }
+      if (event.origin !== hostOrigin) return;
+
+      switch (message.method) {
+        case "ui/notifications/tool-result":
+          renderResult(message.params);
+          break;
+        case "ui/notifications/tool-cancelled":
+          clearTasks("Task loading was canceled.");
+          break;
+        case "ui/notifications/host-context-changed":
+          applyTheme(message.params);
+          break;
+        case "ui/resource-teardown":
+          sizeObserver.disconnect();
+          send({ id: message.id, result: {} });
+          break;
+        case "ping":
+          send({ id: message.id, result: {} });
+          break;
+      }
+    });
+
+    const initializeTimeout = setTimeout(() => clearTasks("Unable to connect to the host."), 15000);
+    send({
+      id: 1,
+      method: "ui/initialize",
+      params: {
+        protocolVersion: "2026-01-26",
+        appInfo: { name: "Things Cloud Project Tasks", version: "1.0.0" },
+        appCapabilities: {},
+      },
+    });
+  </script>
+</body>
+</html>
