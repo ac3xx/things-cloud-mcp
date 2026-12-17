@@ -263,6 +263,13 @@ func (st *State) TasksInUpcoming(opts QueryOpts) ([]*things.Task, error) {
 	return st.queryTasks(query, args...)
 }
 
+// HeadingsInProject returns the project's visible headings in Things order.
+func (st *State) HeadingsInProject(projectUUID string) ([]*things.Task, error) {
+	return st.queryTasks(`SELECT uuid FROM tasks
+		WHERE type = ? AND project_uuid = ? AND deleted = 0 AND in_trash = 0
+		ORDER BY "index", uuid`, things.TaskTypeHeading, projectUUID)
+}
+
 // TasksInProject returns tasks belonging directly to a project or to one of its headings.
 func (st *State) TasksInProject(projectUUID string, opts QueryOpts) ([]*things.Task, error) {
 	// Things can link a task to its section without setting a direct project UUID.

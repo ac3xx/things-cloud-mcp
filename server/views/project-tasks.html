@@ -30,7 +30,10 @@
     p { margin: 0; }
     #summary { color: var(--muted); margin-block: 0.35rem 0; }
     ul { list-style: none; padding: 0; margin: 0.9rem 0 0; }
-    ul[hidden] { display: none; }
+    .task-section { margin-block-start: 1.2rem; }
+    .section-title { font-size: 1rem; margin: 0; }
+    .task-section ul { margin-block-start: 0.35rem; }
+    .empty-section { color: var(--muted); font-size: 0.875rem; margin-block-start: 0.35rem; }
     li {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
@@ -68,7 +71,7 @@
   <main>
     <h1 id="project">Project tasks</h1>
     <p id="summary" role="status">Loading tasks…</p>
-    <ul id="tasks" role="list" aria-label="Project tasks" hidden></ul>
+    <div id="tasks" hidden></div>
   </main>
 
   <script>
@@ -111,6 +114,15 @@
       return row;
     }
 
+    function taskList(tasks, tagNames) {
+      const items = document.createElement("ul");
+      items.setAttribute("role", "list");
+      for (const task of tasks) {
+        items.append(taskRow(task, tagNames));
+      }
+      return items;
+    }
+
     function clearTasks(message) {
       list.replaceChildren();
       list.hidden = true;
@@ -124,16 +136,38 @@
         return;
       }
       project.textContent = data.project || "Project tasks";
-      if (data.tasks.length === 0) {
+      const headings = new Map((data.headings ?? []).map(({ uuid, title }) =>
+        [uuid, { title, tasks: [] }]
+      ));
+      const unsectioned = [];
+      for (const task of data.tasks) {
+        const heading = headings.get(task.heading_id);
+        (heading?.tasks ?? unsectioned).push(task);
+      }
+      if (data.tasks.length === 0 && headings.size === 0) {
         clearTasks("No tasks to display.");
         return;
       }
+
       const tagNames = result._meta?.["things-cloud-mcp/tagNames"] ?? {};
-      const rows = document.createDocumentFragment();
-      for (const task of data.tasks) {
-        rows.append(taskRow(task, tagNames));
+      const groups = document.createDocumentFragment();
+      if (unsectioned.length > 0) {
+        const top = taskList(unsectioned, tagNames);
+        top.setAttribute("aria-label", "Tasks outside headings");
+        groups.append(top);
       }
-      list.replaceChildren(rows);
+      let sectionIndex = 0;
+      for (const { title, tasks } of headings.values()) {
+        const section = element("section", "task-section", "");
+        const label = element("h2", "section-title", title || "Untitled heading");
+        label.id = `task-section-${sectionIndex++}`;
+        section.setAttribute("aria-labelledby", label.id);
+        section.append(label, tasks.length > 0
+          ? taskList(tasks, tagNames)
+          : element("p", "empty-section", "No tasks shown"));
+        groups.append(section);
+      }
+      list.replaceChildren(groups);
       list.hidden = false;
       const count = data.tasks.length;
       summary.textContent = count === 1 ? "1 task shown" : `${count} tasks shown`;

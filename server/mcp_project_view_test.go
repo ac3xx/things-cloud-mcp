@@ -27,14 +27,16 @@ func TestProjectTasksOverMCP(t *testing.T) {
 		case "/version/1/account/test":
 			fmt.Fprint(w, `{"history-key":"test-history"}`)
 		case "/version/1/history/test-history":
-			fmt.Fprint(w, `{"latest-server-index":12}`)
+			fmt.Fprint(w, `{"latest-server-index":14}`)
 		case "/version/1/history/test-history/items":
-			fmt.Fprint(w, `{"current-item-index":12,"items":[
+			fmt.Fprint(w, `{"current-item-index":14,"items":[
 				{"project":{"e":"Task7","t":0,"p":{"tt":"Spring launch","tp":1}}},
 				{"tag":{"e":"Tag4","t":0,"p":{"tt":"Planning"}}},
 				{"task":{"e":"Task7","t":0,"p":{"tt":"Draft brief","pr":["project"],"dd":1773014400,"tg":["tag"],"ix":1}}},
 				{"completed":{"e":"Task7","t":0,"p":{"tt":"Completed task","pr":["project"],"ss":3}}},
-				{"heading":{"e":"Task7","t":0,"p":{"tt":"Preparation","tp":2,"pr":["project"]}}},
+				{"heading":{"e":"Task7","t":0,"p":{"tt":"Preparation","tp":2,"pr":["project"],"ix":2}}},
+				{"empty-heading":{"e":"Task7","t":0,"p":{"tt":"Follow-up","tp":2,"pr":["project"],"ix":1}}},
+				{"trashed-heading":{"e":"Task7","t":0,"p":{"tt":"Archived","tp":2,"pr":["project"],"tr":true}}},
 				{"section-task":{"e":"Task7","t":0,"p":{"tt":"Review brief","agr":["heading"],"ix":2}}},
 				{"section-completed":{"e":"Task7","t":0,"p":{"tt":"Completed under heading","agr":["heading"],"ss":3}}},
 				{"section-trashed":{"e":"Task7","t":0,"p":{"tt":"Trashed under heading","agr":["heading"],"tr":true}}},
@@ -160,16 +162,33 @@ func testProjectTasksTransport(t *testing.T, connect func() (*mcpclient.Client, 
 				Deadline: "2026-03-09", ProjectID: "project", Tags: []string{"tag"},
 			}, {
 				UUID: "section-task", Title: "Review brief", Status: "open", Type: "task",
+				ProjectID: "project", HeadingID: "heading", Heading: "Preparation",
 			}, {
-				UUID: "section-both", Title: "Send brief", Status: "open", Type: "task", ProjectID: "project",
+				UUID: "section-both", Title: "Send brief", Status: "open", Type: "task",
+				ProjectID: "project", HeadingID: "heading", Heading: "Preparation",
 			}, {
-				UUID: "section-parent", Title: "File brief", Status: "open", Type: "task", ProjectID: "heading",
+				UUID: "section-parent", Title: "File brief", Status: "open", Type: "task",
+				ProjectID: "project", HeadingID: "heading", Heading: "Preparation",
 			}}
 			if !reflect.DeepEqual(tasks, want) {
 				t.Fatalf("text fallback = %#v, want %#v", tasks, want)
 			}
+			wantHeadings := []headingOutput{
+				{UUID: "empty-heading", Title: "Follow-up"},
+				{UUID: "heading", Title: "Preparation"},
+			}
 			if !apps {
 				legacyText = fallback.Text
+				var projects []taskOutput
+				decodeToolText(t, c, "things_list_projects", nil, &projects)
+				if len(projects) != 1 || projects[0].UUID != "project" || !reflect.DeepEqual(projects[0].Headings, wantHeadings) {
+					t.Fatalf("unexpected projects: %#v", projects)
+				}
+				var task taskOutput
+				decodeToolText(t, c, "things_get_task", map[string]any{"uuid": "section-task"}, &task)
+				if !reflect.DeepEqual(task, want[1]) {
+					t.Fatalf("unexpected task detail: %#v", task)
+				}
 				return
 			}
 			if fallback.Text != legacyText {
@@ -180,7 +199,8 @@ func testProjectTasksTransport(t *testing.T, connect func() (*mcpclient.Client, 
 			if err := json.Unmarshal(result.RawStructuredContent, &data); err != nil {
 				t.Fatal(err)
 			}
-			if data.Project != "Spring launch" || data.ProjectUUID != "project" || !reflect.DeepEqual(data.Tasks, want) {
+			if data.Project != "Spring launch" || data.ProjectUUID != "project" ||
+				!reflect.DeepEqual(data.Tasks, want) || !reflect.DeepEqual(data.Headings, wantHeadings) {
 				t.Errorf("unexpected structured content: %#v", data)
 			}
 			if result.Meta == nil || !reflect.DeepEqual(result.Meta.AdditionalFields[projectTagNamesMetaKey],
@@ -209,9 +229,28 @@ func testProjectTasksTransport(t *testing.T, connect func() (*mcpclient.Client, 
 				t.Fatal(err)
 			}
 			if data.Project != "Spring launch" || data.Tasks == nil || len(data.Tasks) != 0 ||
-				empty.Content[0].(mcp.TextContent).Text != "[]" {
+				!reflect.DeepEqual(data.Headings, wantHeadings) || empty.Content[0].(mcp.TextContent).Text != "[]" {
 				t.Errorf("unexpected empty page: %#v", data)
 			}
 		})
+	}
+}
+
+func decodeToolText(t *testing.T, c *mcpclient.Client, name string, arguments map[string]any, out any) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	result, err := c.CallTool(ctx, mcp.CallToolRequest{
+		Params: mcp.CallToolParams{Name: name, Arguments: arguments},
+	})
+	if err != nil || result.IsError || len(result.Content) != 1 {
+		t.Fatalf("%s returned %#v, %v", name, result, err)
+	}
+	fallback, ok := result.Content[0].(mcp.TextContent)
+	if !ok {
+		t.Fatalf("%s returned %T, want text", name, result.Content[0])
+	}
+	if err := json.Unmarshal([]byte(fallback.Text), out); err != nil {
+		t.Fatalf("decode %s: %v", name, err)
 	}
 }

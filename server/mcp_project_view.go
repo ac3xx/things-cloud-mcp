@@ -18,15 +18,21 @@ const (
 var projectTasksHTML string
 
 type projectTasksContent struct {
-	ProjectUUID string       `json:"project_uuid"`
-	Project     string       `json:"project"`
-	Tasks       []taskOutput `json:"tasks"`
+	ProjectUUID string          `json:"project_uuid"`
+	Project     string          `json:"project"`
+	Tasks       []taskOutput    `json:"tasks"`
+	Headings    []headingOutput `json:"headings"`
 }
 
 func projectTasksResult(state *sync.State, projectUUID string, tasks []*things.Task) *mcp.CallToolResult {
+	headings, err := projectHeadings(state, projectUUID)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error())
+	}
 	content := projectTasksContent{
 		ProjectUUID: projectUUID,
-		Tasks:       formatTasks(tasks),
+		Tasks:       formatTasks(state, tasks),
+		Headings:    headings,
 	}
 	result := jsonToolResultWithIndent(content.Tasks, true)
 	if result.IsError {
