@@ -27,13 +27,21 @@ func TestProjectTasksOverMCP(t *testing.T) {
 		case "/version/1/account/test":
 			fmt.Fprint(w, `{"history-key":"test-history"}`)
 		case "/version/1/history/test-history":
-			fmt.Fprint(w, `{"latest-server-index":4}`)
+			fmt.Fprint(w, `{"latest-server-index":12}`)
 		case "/version/1/history/test-history/items":
-			fmt.Fprint(w, `{"current-item-index":4,"items":[
+			fmt.Fprint(w, `{"current-item-index":12,"items":[
 				{"project":{"e":"Task7","t":0,"p":{"tt":"Spring launch","tp":1}}},
 				{"tag":{"e":"Tag4","t":0,"p":{"tt":"Planning"}}},
-				{"task":{"e":"Task7","t":0,"p":{"tt":"Draft brief","pr":["project"],"dd":1773014400,"tg":["tag"]}}},
-				{"completed":{"e":"Task7","t":0,"p":{"tt":"Completed task","pr":["project"],"ss":3}}}
+				{"task":{"e":"Task7","t":0,"p":{"tt":"Draft brief","pr":["project"],"dd":1773014400,"tg":["tag"],"ix":1}}},
+				{"completed":{"e":"Task7","t":0,"p":{"tt":"Completed task","pr":["project"],"ss":3}}},
+				{"heading":{"e":"Task7","t":0,"p":{"tt":"Preparation","tp":2,"pr":["project"]}}},
+				{"section-task":{"e":"Task7","t":0,"p":{"tt":"Review brief","agr":["heading"],"ix":2}}},
+				{"section-completed":{"e":"Task7","t":0,"p":{"tt":"Completed under heading","agr":["heading"],"ss":3}}},
+				{"section-trashed":{"e":"Task7","t":0,"p":{"tt":"Trashed under heading","agr":["heading"],"tr":true}}},
+				{"section-both":{"e":"Task7","t":0,"p":{"tt":"Send brief","pr":["project"],"agr":["heading"],"ix":3}}},
+				{"section-parent":{"e":"Task7","t":0,"p":{"tt":"File brief","pr":["heading"],"ix":4}}},
+				{"other-heading":{"e":"Task7","t":0,"p":{"tt":"Elsewhere","tp":2,"pr":["other-project"]}}},
+				{"other-task":{"e":"Task7","t":0,"p":{"tt":"Other task","agr":["other-heading"]}}}
 			]}`)
 		default:
 			http.NotFound(w, r)
@@ -150,6 +158,12 @@ func testProjectTasksTransport(t *testing.T, connect func() (*mcpclient.Client, 
 			want := []taskOutput{{
 				UUID: "task", Title: "Draft brief", Status: "open", Type: "task",
 				Deadline: "2026-03-09", ProjectID: "project", Tags: []string{"tag"},
+			}, {
+				UUID: "section-task", Title: "Review brief", Status: "open", Type: "task",
+			}, {
+				UUID: "section-both", Title: "Send brief", Status: "open", Type: "task", ProjectID: "project",
+			}, {
+				UUID: "section-parent", Title: "File brief", Status: "open", Type: "task", ProjectID: "heading",
 			}}
 			if !reflect.DeepEqual(tasks, want) {
 				t.Fatalf("text fallback = %#v, want %#v", tasks, want)
@@ -186,7 +200,7 @@ func testProjectTasksTransport(t *testing.T, connect func() (*mcpclient.Client, 
 			}
 
 			empty, err := c.CallTool(ctx, mcp.CallToolRequest{Params: mcp.CallToolParams{
-				Name: toolName, Arguments: map[string]any{"project_uuid": "project", "offset": 1},
+				Name: toolName, Arguments: map[string]any{"project_uuid": "project", "offset": len(want)},
 			}})
 			if err != nil || empty.IsError {
 				t.Fatalf("empty project page: %#v, %v", empty, err)

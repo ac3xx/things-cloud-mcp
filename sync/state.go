@@ -263,10 +263,20 @@ func (st *State) TasksInUpcoming(opts QueryOpts) ([]*things.Task, error) {
 	return st.queryTasks(query, args...)
 }
 
-// TasksInProject returns tasks belonging to a project
+// TasksInProject returns tasks belonging directly to a project or to one of its headings.
 func (st *State) TasksInProject(projectUUID string, opts QueryOpts) ([]*things.Task, error) {
-	query := `SELECT uuid FROM tasks WHERE type = 0 AND project_uuid = ? AND deleted = 0`
-	args := []any{projectUUID}
+	// Things can link a task to its section without setting a direct project UUID.
+	// An explicit parent takes precedence over a heading link to another project.
+	query := `WITH headings AS (
+		SELECT uuid FROM tasks WHERE type = ? AND project_uuid = ? AND deleted = 0
+	)
+	SELECT uuid FROM tasks
+	WHERE type = ? AND deleted = 0 AND (
+		project_uuid = ?
+		OR project_uuid IN (SELECT uuid FROM headings)
+		OR (project_uuid IS NULL AND heading_uuid IN (SELECT uuid FROM headings))
+	)`
+	args := []any{things.TaskTypeHeading, projectUUID, things.TaskTypeTask, projectUUID}
 	if !opts.IncludeCompleted {
 		query += " AND status != 3"
 	}
@@ -275,16 +285,7 @@ func (st *State) TasksInProject(projectUUID string, opts QueryOpts) ([]*things.T
 	}
 	query += ` ORDER BY "index"`
 	query, args = paginateQuery(query, args, opts)
-
-	st.syncer.mu.RLock()
-	defer st.syncer.mu.RUnlock()
-
-	rows, err := st.executor().Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return st.scanTaskUUIDs(rows)
+	return st.queryTasks(query, args...)
 }
 
 // TasksInArea returns tasks belonging to an area
